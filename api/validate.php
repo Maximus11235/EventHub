@@ -13,7 +13,8 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 try {
     $pdo  = Database::getConnection();
     $repo = new TicketValidationRepository($pdo);
-    $validadorId = (int) ($_SESSION['user_id'] ?? ($_GET['validador_id'] ?? 0));
+    $body = $method === 'POST' ? JsonResponse::readJsonBody() : [];
+    $validadorId = (int) ($_SESSION['user_id'] ?? ($_GET['validador_id'] ?? ($body['validador_id'] ?? 0)));
 
     if ($method === 'GET') {
         if (isset($_GET['list'])) {
@@ -31,16 +32,15 @@ try {
     }
 
     if ($method === 'POST') {
-        $body = JsonResponse::readJsonBody();
         $qr = (string) ($body['codigo_qr'] ?? '');
-        $postValidadorId = (int) ($_SESSION['user_id'] ?? ($body['validador_id'] ?? 0));
-
-        if ($postValidadorId <= 0) {
-            JsonResponse::error('FORBIDDEN', 'Validador não autenticado.', 403);
+        if ($validadorId <= 0) {
+            JsonResponse::error('FORBIDDEN', 'Autentique-se como Validador para dar baixa na portaria.', 403);
+        }
+        if (trim($qr) === '') {
+            JsonResponse::error('BAD_REQUEST', 'Informe o codigo_qr para validação.', 400);
         }
 
-        $result = $repo->confirmCheckIn($qr, $postValidadorId);
-        JsonResponse::send($result);
+        JsonResponse::send($repo->confirmCheckIn($qr, $validadorId));
     }
 
     JsonResponse::error('METHOD_NOT_ALLOWED', 'Método HTTP não suportado.', 405);

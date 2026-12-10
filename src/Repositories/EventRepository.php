@@ -163,6 +163,162 @@ final class EventRepository
         }
     }
 
+    public function update(int $eventId, int $anuncianteId, array $data): array
+    {
+        $this->assertIsAdvertiser($anuncianteId);
+        $this->assertEventOwner($eventId, $anuncianteId);
+
+        $titulo = trim((string) ($data['titulo'] ?? ''));
+        $estabelecimento = trim((string) ($data['estabelecimento'] ?? ''));
+        $endereco = trim((string) ($data['endereco'] ?? ''));
+        $estado = trim((string) ($data['estado'] ?? ''));
+        $dataEvento = trim((string) ($data['data_evento'] ?? ''));
+        $capacidade = (int) ($data['capacidade_maxima'] ?? 0);
+
+        if ($titulo === '' || $estabelecimento === '' || $endereco === '' || $estado === '' || $dataEvento === '' || $capacidade <= 0) {
+            throw new DomainException('Preencha todos os campos obrigatórios e uma capacidade máxima válida.', 422);
+        }
+
+        $stmtSoldTotal = $this->pdo->prepare(
+            "SELECT COUNT(*) FROM issued_tickets WHERE event_id = :event_id AND status <> 'cancelado'"
+        );
+        $stmtSoldTotal->execute([':event_id' => $eventId]);
+        $totalVendidos = (int) $stmtSoldTotal->fetchColumn();
+
+        if ($capacidade < $totalVendidos) {
+            throw new DomainException("A capacidade máxima ({$capacidade}) não pode ser inferior aos ingressos já vendidos ({$totalVendidos}).", 422);
+        }
+
+        $categorias = $data['categorias'] ?? null;
+        if (is_array($categorias)) {
+            if (empty($categorias)) {
+                throw new DomainException('O evento deve possuir ao menos uma categoria de ingresso.', 422);
+            }
+            $somaLotes = 0;
+            foreach ($categorias as $cat) {
+                $qtdTotal = (int) ($cat['quantidade_total'] ?? ($cat['quantidade_disponivel'] ?? 0));
+                $preco = (float) ($cat['preco'] ?? 0);
+                if (trim((string) ($cat['nome'] ?? '')) === '' || $qtdTotal <= 0 || $preco < 0) {
+                    throw new DomainException('Todas as categorias devem possuir nome, preço e lote válidos.', 422);
+                }
+                $somaLotes += $qtdTotal;
+            }
+            if ($somaLotes > $capacidade) {
+                throw new DomainException("A soma dos lotes ({$somaLotes}) ultrapassa a capacidade máxima ({$capacidade}).", 422);
+            }
+        }
+
+        $possuiAssentos = !empty($data['possui_assentos_numerados']) ? 1 : 0;
+        $fileiras = $possuiAssentos ? max(1, (int) ($data['fileiras'] ?? 5)) : 0;
+        $colunas  = $possuiAssentos ? max(1, (int) ($data['colunas'] ?? 8)) : 0;
+
+        $this->pdo->beginTransaction();
+        try {
+            $stmtUp = $this->pdo->prepare(
+                'UPDATE events SET
+                    titulo = :titulo,
+                    estabelecimento = :estabelecimento,
+                    endereco = :endereco,
+                    estado = :estado,
+                    latitude = :latitude,
+                    longitude = :longitude,
+                    data_evento = :data_evento,
+                    capacidade_maxima = :capacidade_maxima,
+                    possui_assentos_numerados = :possui_assentos,
+                    fileiras = :fileiras,
+                    colunas = :colunas,
+                    descricao = :descricao
+                 WHERE id = :id AND anunciante_id = :anunciante_id'
+            );
+            $stmtUp->execute([
+                ':titulo'            => $titulo,
+                ':estabelecimento'   => $estabelecimento,
+                ':endereco'          => $endereco,
+                ':estado'            => $estado,
+                ':latitude'          => (float) ($data['latitude'] ?? -16.6869),
+                ':longitude'         => (float) ($data['longitude'] ?? -49.2648),
+                ':data_evento'       => $dataEvento,
+                ':capacidade_maxima' => $capacidade,
+                ':possui_assentos'   => $possuiAssentos,
+                ':fileiras'          => $fileiras,
+                ':colunas'           => $colunas,
+                ':descricao'         => trim((string) ($data['descricao'] ?? '')),
+                ':id'                => $eventId,
+                ':anunciante_id'     => $anuncianteId,
+            ]);
+
+            if (is_array($categorias)) {
+                $stmtExisting = $this->pdo->prepare('SELECT id FROM ticket_types WHERE event_id = :event_id');
+                $stmtExisting->execute([':event_id' => $eventId]);
+                $existingIds = array_map('intval', array_column($stmtExisting->fetchAll(), 'id'));
+                $keptIds = [];
+
+                $stmtSoldCat = $this->pdo->prepare(
+                    "SELECT COUNT(*) FROM issued_tickets WHERE ticket_type_id = :tt_id AND status <> 'cancelado'"
+                );
+                $stmtUpdateCat = $this->pdo->prepare(
+                    'UPDATE ticket_types
+                     SET nome = :nome, preco = :preco, quantidade_total = :total, quantidade_disponivel = :disponivel
+                     WHERE id = :id AND event_id = :event_id'
+                );
+                $stmtInsertCat = $this->pdo->prepare(
+                    'INSERT INTO ticket_types (event_id, nome, preco, quantidade_total, quantidade_disponivel)
+                     VALUES (:event_id, :nome, :preco, :total, :disponivel)'
+                );
+
+                foreach ($categorias as $cat) {
+                    $catId = (int) ($cat['id'] ?? 0);
+                    $nomeCat = trim((string) $cat['nome']);
+                    $precoCat = (float) $cat['preco'];
+                    $totalCat = (int) ($cat['quantidade_total'] ?? ($cat['quantidade_disponivel'] ?? 0));
+
+                    if ($catId > 0 && in_array($catId, $existingIds, true)) {
+                        $stmtSoldCat->execute([':tt_id' => $catId]);
+                        $soldInCat = (int) $stmtSoldCat->fetchColumn();
+                        if ($totalCat < $soldInCat) {
+                            throw new DomainException("O lote da categoria '{$nomeCat}' ({$totalCat}) não pode ser menor que os ingressos já vendidos ({$soldInCat}).", 422);
+                        }
+                        $stmtUpdateCat->execute([
+                            ':nome'       => $nomeCat,
+                            ':preco'      => $precoCat,
+                            ':total'      => $totalCat,
+                            ':disponivel' => $totalCat - $soldInCat,
+                            ':id'         => $catId,
+                            ':event_id'   => $eventId,
+                        ]);
+                        $keptIds[] = $catId;
+                    } else {
+                        $stmtInsertCat->execute([
+                            ':event_id'   => $eventId,
+                            ':nome'       => $nomeCat,
+                            ':preco'      => $precoCat,
+                            ':total'      => $totalCat,
+                            ':disponivel' => $totalCat,
+                        ]);
+                    }
+                }
+
+                $toDelete = array_diff($existingIds, $keptIds);
+                $stmtDeleteCat = $this->pdo->prepare('DELETE FROM ticket_types WHERE id = :id AND event_id = :event_id');
+                foreach ($toDelete as $delId) {
+                    $stmtSoldCat->execute([':tt_id' => $delId]);
+                    if ((int) $stmtSoldCat->fetchColumn() > 0) {
+                        throw new DomainException('Não é possível remover uma categoria que já possui ingressos vendidos.', 409);
+                    }
+                    $stmtDeleteCat->execute([':id' => $delId, ':event_id' => $eventId]);
+                }
+            }
+
+            $this->pdo->commit();
+            return $this->findById($eventId);
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
     public function assignValidator(int $eventId, int $anuncianteId, string $identificador): array
     {
         $this->assertIsAdvertiser($anuncianteId);

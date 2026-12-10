@@ -51,6 +51,19 @@ try {
         JsonResponse::send(['data' => $created], 201);
     }
 
+    if ($method === 'PUT') {
+        $body = JsonResponse::readJsonBody();
+        $eventId = (int) ($_GET['id'] ?? ($body['id'] ?? 0));
+        $anuncianteId = (int) ($_SESSION['user_id'] ?? ($body['anunciante_id'] ?? 0));
+
+        if ($eventId <= 0 || $anuncianteId <= 0) {
+            JsonResponse::error('FORBIDDEN', 'Parâmetros id e anunciante autenticado são obrigatórios para edição.', 403);
+        }
+
+        $updated = $repo->update($eventId, $anuncianteId, $body);
+        JsonResponse::send(['data' => $updated]);
+    }
+
     if ($method === 'DELETE') {
         $eventId = (int) ($_GET['id'] ?? 0);
         $anuncianteId = (int) ($_SESSION['user_id'] ?? ($_GET['anunciante_id'] ?? 0));
