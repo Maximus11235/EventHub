@@ -6,8 +6,7 @@ import {
   salvarUsuarios,
   definirUsuarioLogado
 } from '../utils/storage.js';
-import { showFeedback } from './feedbackUI.js';
-
+import { showFeedback, toggleLoading } from './feedbackUI.js';
 export function inicializarAutenticacao() {
   const loginForm = document.getElementById('login-form');
   if (loginForm) {
@@ -57,6 +56,9 @@ export function inicializarAutenticacao() {
 
     cadastroForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      errorBox.classList.add('hidden');
+      errorBox.innerHTML = '';
+
       const perfil = document.getElementById('perfil_conta').value;
       const nomeUsuario = document.getElementById('nome_usuario').value.trim();
       const nomeCompleto = document.getElementById('nome_completo').value.trim();
@@ -94,28 +96,36 @@ export function inicializarAutenticacao() {
         return;
       }
 
-      const novoUsuario = {
-        id: 'USR-' + Date.now(),
-        perfil,
-        nome_usuario: nomeUsuario,
-        nome_completo: nomeCompleto,
-        email,
-        cpf,
-        telefone,
-        senha,
-        cartao: null
-      };
+      const btnSubmit = cadastroForm.querySelector('button[type="submit"]');
+      toggleLoading(btnSubmit, true, 'Criando conta...');
 
-      users.push(novoUsuario);
-      salvarUsuarios(users);
-      definirUsuarioLogado(novoUsuario);
+      try {
+        const novoUsuario = {
+          id: 'USR-' + Date.now(),
+          perfil,
+          nome_usuario: nomeUsuario,
+          nome_completo: nomeCompleto,
+          email,
+          cpf,
+          telefone,
+          senha,
+          cartao: null
+        };
 
-      showFeedback('Conta criada com sucesso!', 'success');
-      setTimeout(() => {
-        if (perfil === 'anunciante') window.location.href = 'anunciante.php';
-        else if (perfil === 'validador') window.location.href = 'validador.php';
-        else window.location.href = 'index.php';
-      }, 900);
+        users.push(novoUsuario);
+        salvarUsuarios(users);
+        definirUsuarioLogado(novoUsuario);
+
+        showFeedback(`Conta criada com sucesso (${novoUsuario.perfil})! Redirecionando...`, 'success');
+        setTimeout(() => {
+          if (perfil === 'anunciante') window.location.href = 'anunciante.php';
+          else if (perfil === 'validador') window.location.href = 'validador.php';
+          else window.location.href = 'index.php';
+        }, 900);
+      } catch (err) {
+        toggleLoading(btnSubmit, false);
+        showFeedback('Falha ao persistir o cadastro localmente. Verifique o armazenamento do navegador.', 'danger');
+      }
     });
   }
 }

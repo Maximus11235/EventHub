@@ -1,7 +1,7 @@
 <main class="main-content">
     <section class="available-tickets-section">
         <div class="section-header-row">
-            <h1>Meus Ingressos Ativos</h1>
+            <h1>Meus Ingressos</h1>
             @if($expiredCount > 0)
                 <span class="search-counter">{{ $expiredCount }} ingresso(s) expirado(s) ocultado(s).</span>
             @endif

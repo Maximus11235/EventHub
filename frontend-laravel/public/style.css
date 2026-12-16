@@ -1059,9 +1059,18 @@ button,
 
 .category-row-item {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr auto;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: var(--spacing-sm);
     align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+/* Impede que os inputs empurrem o botão para fora da caixa */
+.category-row-item input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 
 .validator-search-form {

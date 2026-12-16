@@ -45,6 +45,11 @@
                             <label>Capacidade Máxima Total</label>
                             <input type="number" min="1" wire:model="capacidade_maxima" required>
                         </div>
+                        <div class="form-field">
+                            <label>Caminho ou URL da Imagem</label>
+                            <input type="text" wire:model="imagem" placeholder="Ex: imagens/capaIngresso.jpg ou https://...">
+                        </div>
+                                                
                     </div>
 
                     <div class="form-field">

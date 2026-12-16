@@ -23,7 +23,7 @@
                 <strong>Olá, {{ $user['nome_completo'] }}</strong>
                 <p class="auth-subtitle">Selecione seu evento, escolha categoria e assento e gere seu QR Code único.</p>
             </div>
-            <a href="{{ route('tickets.index') }}" class="nav-pill-link">Ver Meus Ingressos Ativos</a>
+            <a href="{{ route('tickets.index') }}" class="nav-pill-link">Ver Meus Ingressos</a>
         @endif
     </section>
 

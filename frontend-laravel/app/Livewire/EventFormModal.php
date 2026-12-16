@@ -27,7 +27,7 @@ class EventFormModal extends Component
     public bool $possui_assentos_numerados = false;
     public int $fileiras = 5;
     public int $colunas = 8;
-
+    public string $imagem = '';
     public array $categorias = [];
     public ?string $apiError = null;
 
@@ -48,6 +48,7 @@ class EventFormModal extends Component
                 $this->latitude = (float) ($ev['latitude'] ?? -16.6869);
                 $this->longitude = (float) ($ev['longitude'] ?? -49.2648);
                 $rawDate = (string) ($ev['data_evento'] ?? '');
+                $this->imagem = (string) ($event['imagem'] ?? '');
                 $this->data_evento = strlen($rawDate) >= 16 ? substr($rawDate, 0, 16) : $rawDate;
                 $this->capacidade_maxima = (int) ($ev['capacidade_maxima'] ?? 100);
                 $this->descricao = (string) ($ev['descricao'] ?? '');
@@ -93,6 +94,7 @@ class EventFormModal extends Component
         $this->isOpen = false;
         $this->editingEventId = null;
         $this->apiError = null;
+        $this->imagem = '';
     }
 
     public function addCategory(): void
@@ -119,6 +121,7 @@ class EventFormModal extends Component
     {
         $this->apiError = null;
         $user = session('eventhub_user');
+
 
         if (!$user || ($user['perfil'] ?? '') !== 'anunciante') {
             $this->apiError = 'Apenas anunciantes autenticados podem salvar eventos.';
@@ -158,6 +161,7 @@ class EventFormModal extends Component
             'latitude' => (float) $this->latitude,
             'longitude' => (float) $this->longitude,
             'data_evento' => $formattedDate,
+            'imagem' => trim($this->imagem),
             'capacidade_maxima' => (int) $this->capacidade_maxima,
             'possui_assentos_numerados' => $this->possui_assentos_numerados,
             'fileiras' => $this->possui_assentos_numerados ? max(1, (int) $this->fileiras) : 0,

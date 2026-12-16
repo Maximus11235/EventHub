@@ -112,23 +112,21 @@ class EventHubApiService
         )));
         return $res['data'] ?? [];
     }
-
+    
     public function updateEvent(int $eventId, int $anuncianteId, array $payload): array
     {
-        $res = $this->execute(fn(PendingRequest $http) => $http->put("/events.php?id={$eventId}", array_merge(
-            ['id' => $eventId, 'anunciante_id' => $anuncianteId],
-            $payload
-        )));
+        $res = $this->execute(fn(PendingRequest $http) => $http->put(
+            "/events.php?id={$eventId}&anunciante_id={$anuncianteId}",
+            array_merge(['id' => $eventId, 'anunciante_id' => $anuncianteId], $payload)
+        ));
         return $res['data'] ?? [];
     }
 
-    public function deleteEvent(int $eventId, int $anuncianteId): bool
+    public function deleteEvent(int $eventId, int $anuncianteId): void
     {
-        $res = $this->execute(fn(PendingRequest $http) => $http->delete('/events.php', [
-            'id' => $eventId,
-            'anunciante_id' => $anuncianteId,
-        ]));
-        return (bool) ($res['deleted'] ?? false);
+        $this->execute(fn(PendingRequest $http) => $http->delete(
+            "/events.php?id={$eventId}&anunciante_id={$anuncianteId}"
+        ));
     }
 
     public function assignValidator(int $eventId, int $anuncianteId, string $validador): array
