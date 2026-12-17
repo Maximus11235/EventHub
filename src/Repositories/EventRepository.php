@@ -485,11 +485,62 @@ final class EventRepository
         return $this->findById($eventId);
     }
 
+    // public function delete(int $eventId, int $anuncianteId): void
+    // {
+    //     $this->assertIsAdvertiser($anuncianteId);
+
+    //     try {
+    //         $stmt = $this->pdo->prepare(
+    //             'DELETE FROM events WHERE id = :id AND anunciante_id = :anunciante_id'
+    //         );
+    //         $stmt->execute([
+    //             ':id'            => $eventId,
+    //             ':anunciante_id' => $anuncianteId,
+    //         ]);
+
+    //         if ($stmt->rowCount() === 0) {
+    //             throw new DomainException('Evento não encontrado ou sem permissão para exclusão.', 404);
+    //         }
+    //     } catch (PDOException $e) {
+    //         if ($e->getCode() === '23000') {
+    //             throw new DomainException('Não é possível excluir um evento que já possui ingressos vendidos.', 409);
+    //         }
+    //         throw $e;
+    //     }
+    // }
+
     public function delete(int $eventId, int $anuncianteId): void
     {
         $this->assertIsAdvertiser($anuncianteId);
+        $this->assertEventOwner($eventId, $anuncianteId);
 
+        $this->pdo->beginTransaction();
         try {
+            $stmtLock = $this->pdo->prepare(
+                'SELECT id FROM events WHERE id = :id AND anunciante_id = :anunciante_id FOR UPDATE'
+            );
+            $stmtLock->execute([
+                ':id'            => $eventId,
+                ':anunciante_id' => $anuncianteId,
+            ]);
+
+            if (!$stmtLock->fetch()) {
+                throw new DomainException('Evento não encontrado ou sem permissão para exclusão.', 404);
+            }
+
+            $stmtTickets = $this->pdo->prepare(
+                'SELECT COUNT(*) FROM issued_tickets WHERE event_id = :event_id'
+            );
+            $stmtTickets->execute([':event_id' => $eventId]);
+            $totalEmitidos = (int) $stmtTickets->fetchColumn();
+
+            if ($totalEmitidos > 0) {
+                throw new DomainException(
+                    "Não é possível excluir este evento: já existem {$totalEmitidos} ingresso(s) emitido(s).",
+                    409
+                );
+            }
+
             $stmt = $this->pdo->prepare(
                 'DELETE FROM events WHERE id = :id AND anunciante_id = :anunciante_id'
             );
@@ -498,17 +549,23 @@ final class EventRepository
                 ':anunciante_id' => $anuncianteId,
             ]);
 
-            if ($stmt->rowCount() === 0) {
-                throw new DomainException('Evento não encontrado ou sem permissão para exclusão.', 404);
-            }
+            $this->pdo->commit();
         } catch (PDOException $e) {
-            if ($e->getCode() === '23000') {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            if (($e->errorInfo[0] ?? $e->getCode()) === '23000') {
                 throw new DomainException('Não é possível excluir um evento que já possui ingressos vendidos.', 409);
+            }
+            throw $e;
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
             }
             throw $e;
         }
     }
-
+    
     private function assertEventOwner(int $eventId, int $anuncianteId): array
     {
         $stmt = $this->pdo->prepare('SELECT * FROM events WHERE id = :id LIMIT 1');
