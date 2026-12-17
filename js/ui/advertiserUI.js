@@ -62,11 +62,17 @@ export async function inicializarPainelAnunciante() {
     });
   }
 
-  async function carregarMeusEventos() {
+/**
+   * Lista os eventos do anunciante com fallbacks defensivos para campos opcionais
+   * e destaca visualmente o registro recém-criado quando `highlightEventId` é informado.
+   *
+   * @param {number|string|null} [highlightEventId=null]
+   */
+  async function carregarMeusEventos(highlightEventId = null) {
     if (!eventsList) return;
     try {
       const res = await apiClient.fetchAdvertiserEvents(user.id);
-      const eventos = res?.data || [];
+      const eventos = Array.isArray(res?.data) ? res.data : [];
 
       if (eventos.length === 0) {
         eventsList.innerHTML = '<p class="empty-cart-msg">Você ainda não publicou nenhum evento.</p>';
@@ -74,12 +80,22 @@ export async function inicializarPainelAnunciante() {
       }
 
       eventsList.innerHTML = eventos.map(ev => {
-        const catsHtml = ev.categorias.map(c =>
-          `<span class="badge-pill">${escapeHTML(c.nome)}: ${c.quantidade_disponivel}/${c.quantidade_total} (R$ ${Number(c.preco).toFixed(2).replace('.', ',')})</span>`
-        ).join(' ');
+        const categorias = Array.isArray(ev.categorias) ? ev.categorias : [];
+        const assentosOcupados = Array.isArray(ev.assentos_ocupados) ? ev.assentos_ocupados : [];
+        const validadores = Array.isArray(ev.validadores) ? ev.validadores : [];
+        const dataExibicao = ev.data_formatada || ev.data_evento || 'Data a definir';
+        const localExibicao = ev.estabelecimento || 'Local a definir';
+        const ufExibicao = ev.estado || 'UF';
+        const isNewlyCreated = highlightEventId !== null && String(ev.id) === String(highlightEventId);
 
-        const valsHtml = (ev.validadores || []).length > 0
-          ? ev.validadores.map(v => `
+        const catsHtml = categorias.length > 0
+          ? categorias.map(c =>
+              `<span class="badge-pill">${escapeHTML(c.nome)}: ${c.quantidade_disponivel}/${c.quantidade_total} (R$ ${Number(c.preco).toFixed(2).replace('.', ',')})</span>`
+            ).join(' ')
+          : '<span class="badge-pill badge-secondary">Lote padrão</span>';
+
+        const valsHtml = validadores.length > 0
+          ? validadores.map(v => `
               <span class="badge-pill badge-secondary">
                 ${escapeHTML(v.nome_completo)} (${escapeHTML(v.email)})
                 <button type="button" class="btn-danger-outline btn-sm btn-unlink-val" data-event="${ev.id}" data-val="${v.id}">×</button>
@@ -88,17 +104,17 @@ export async function inicializarPainelAnunciante() {
           : '<span class="ticket-date">Nenhum validador vinculado ainda.</span>';
 
         return `
-          <div class="account-card">
+          <div class="account-card${isNewlyCreated ? ' account-card--created' : ''}" data-event-id="${ev.id}">
             <div class="account-card-header">
               <div>
-                <h3>${escapeHTML(ev.titulo)}</h3>
-                <p class="ticket-date">${escapeHTML(ev.data_formatada)} • ${escapeHTML(ev.estabelecimento)} (${escapeHTML(ev.estado)})</p>
+                <h3>${escapeHTML(ev.titulo || 'Evento sem título')}</h3>
+                <p class="ticket-date">${escapeHTML(dataExibicao)} • ${escapeHTML(localExibicao)} (${escapeHTML(ufExibicao)})</p>
               </div>
               <button type="button" class="btn-danger-outline btn-delete-event" data-id="${ev.id}">Excluir Evento</button>
             </div>
             <div class="event-badges-row">
-              <span class="badge-pill badge-secondary">Capacidade: ${ev.capacidade_maxima}</span>
-              <span class="badge-pill badge-secondary">${ev.possui_assentos_numerados ? `Assentos ${ev.fileiras}x${ev.colunas} (${ev.assentos_ocupados.length} vendidos)` : 'Entrada Livre'}</span>
+              <span class="badge-pill badge-secondary">Capacidade: ${ev.capacidade_maxima ?? 0}</span>
+              <span class="badge-pill badge-secondary">${ev.possui_assentos_numerados ? `Assentos ${ev.fileiras}x${ev.colunas} (${assentosOcupados.length} vendidos)` : 'Entrada Livre'}</span>
               ${catsHtml}
             </div>
             <div class="seat-config-box">
@@ -112,6 +128,11 @@ export async function inicializarPainelAnunciante() {
           </div>
         `;
       }).join('');
+
+      if (highlightEventId !== null) {
+        const createdCard = eventsList.querySelector(`[data-event-id="${highlightEventId}"]`);
+        createdCard?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
 
       // Vincular validador ao evento
       eventsList.querySelectorAll('.form-assign-validator').forEach(vForm => {
@@ -212,20 +233,22 @@ export async function inicializarPainelAnunciante() {
     const btnSubmit = form.querySelector('button[type="submit"]');
     toggleLoading(btnSubmit, true, 'Publicando...');
     try {
-      await apiClient.createEvent(payload);
-      showFeedback('Evento publicado no MySQL com sucesso!', 'success');
+      const res = await apiClient.createEvent(payload);
+      const createdId = res?.data?.id ?? res?.id ?? null;
+      showFeedback(`Evento "${payload.titulo}" criado e publicado com sucesso!`, 'success');
       form.reset();
       if (seatDimensions) seatDimensions.classList.add('hidden');
       if (categoriesRows) {
         categoriesRows.innerHTML = '';
         adicionarLinhaCategoria('Pista Padrão', '100.00', '50');
       }
-      await carregarMeusEventos();
+      await carregarMeusEventos(createdId);
     } catch (err) {
       showFeedback(err.message || 'Erro ao publicar evento.', 'danger');
     } finally {
       toggleLoading(btnSubmit, false);
     }
+    
   });
 
   await carregarMeusEventos();

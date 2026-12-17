@@ -6,6 +6,7 @@ namespace App\Livewire;
 
 use App\Exceptions\EventHubApiException;
 use App\Services\EventHubApiService;
+use App\Services\EventService;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -48,7 +49,7 @@ class EventFormModal extends Component
                 $this->latitude = (float) ($ev['latitude'] ?? -16.6869);
                 $this->longitude = (float) ($ev['longitude'] ?? -49.2648);
                 $rawDate = (string) ($ev['data_evento'] ?? '');
-                $this->imagem = (string) ($event['imagem'] ?? '');
+                $this->imagem = (string) ($ev['imagem'] ?? '');
                 $this->data_evento = strlen($rawDate) >= 16 ? substr($rawDate, 0, 16) : $rawDate;
                 $this->capacidade_maxima = (int) ($ev['capacidade_maxima'] ?? 100);
                 $this->descricao = (string) ($ev['descricao'] ?? '');
@@ -75,6 +76,7 @@ class EventFormModal extends Component
             $this->latitude = -16.6869;
             $this->longitude = -49.2648;
             $this->data_evento = now()->addDays(15)->format('Y-m-d\TH:i');
+            $this->imagem = '';
             $this->capacidade_maxima = 100;
             $this->descricao = '';
             $this->validador_inicial = '';
@@ -117,11 +119,10 @@ class EventFormModal extends Component
         $this->categorias = array_values($this->categorias);
     }
 
-    public function save(EventHubApiService $api): void
+    public function save(EventService $eventService): void
     {
         $this->apiError = null;
         $user = session('eventhub_user');
-
 
         if (!$user || ($user['perfil'] ?? '') !== 'anunciante') {
             $this->apiError = 'Apenas anunciantes autenticados podem salvar eventos.';
@@ -141,45 +142,31 @@ class EventFormModal extends Component
             'categorias.*.quantidade_total' => 'required|integer|min:1',
         ]);
 
-        $formattedDate = str_contains($this->data_evento, 'T')
-            ? str_replace('T', ' ', $this->data_evento) . ':00'
-            : $this->data_evento;
-
-        $categoriasPayload = array_map(static fn(array $c): array => [
-            'id' => $c['id'] ?? null,
-            'nome' => trim((string) $c['nome']),
-            'preco' => (float) $c['preco'],
-            'quantidade_total' => (int) $c['quantidade_total'],
-            'quantidade_disponivel' => (int) $c['quantidade_total'],
-        ], $this->categorias);
-
-        $payload = [
-            'titulo' => trim($this->titulo),
-            'estabelecimento' => trim($this->estabelecimento),
-            'estado' => trim($this->estado),
-            'endereco' => trim($this->endereco),
-            'latitude' => (float) $this->latitude,
-            'longitude' => (float) $this->longitude,
-            'data_evento' => $formattedDate,
-            'imagem' => trim($this->imagem),
-            'capacidade_maxima' => (int) $this->capacidade_maxima,
-            'possui_assentos_numerados' => $this->possui_assentos_numerados,
-            'fileiras' => $this->possui_assentos_numerados ? max(1, (int) $this->fileiras) : 0,
-            'colunas' => $this->possui_assentos_numerados ? max(1, (int) $this->colunas) : 0,
-            'descricao' => trim($this->descricao),
-            'categorias' => $categoriasPayload,
-            'validadores' => trim($this->validador_inicial) !== '' ? [trim($this->validador_inicial)] : [],
-        ];
-
         try {
+            $saved = $eventService->saveEvent((int) $user['id'], [
+                'titulo' => $this->titulo,
+                'estabelecimento' => $this->estabelecimento,
+                'estado' => $this->estado,
+                'endereco' => $this->endereco,
+                'latitude' => $this->latitude,
+                'longitude' => $this->longitude,
+                'data_evento' => $this->data_evento,
+                'imagem' => $this->imagem,
+                'capacidade_maxima' => $this->capacidade_maxima,
+                'possui_assentos_numerados' => $this->possui_assentos_numerados,
+                'fileiras' => $this->fileiras,
+                'colunas' => $this->colunas,
+                'descricao' => $this->descricao,
+                'categorias' => $this->categorias,
+                'validador_inicial' => $this->validador_inicial,
+            ], $this->editingEventId);
+
             if ($this->editingEventId !== null) {
-                $updated = $api->updateEvent($this->editingEventId, (int) $user['id'], $payload);
                 $this->dispatch('notify', message: 'Evento atualizado no MySQL com sucesso!', type: 'success');
-                $this->dispatch('event-saved', eventId: $updated['id'] ?? $this->editingEventId);
+                $this->dispatch('event-saved', eventId: $saved['id'] ?? $this->editingEventId);
             } else {
-                $created = $api->createEvent((int) $user['id'], $payload);
                 $this->dispatch('notify', message: 'Novo evento publicado no MySQL!', type: 'success');
-                $this->dispatch('event-saved', eventId: $created['id'] ?? null);
+                $this->dispatch('event-saved', eventId: $saved['id'] ?? null);
             }
 
             $this->close();

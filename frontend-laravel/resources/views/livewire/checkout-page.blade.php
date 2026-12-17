@@ -92,4 +92,41 @@
             </div>
         </aside>
     </div>
+    @if($confirmedOrder)
+        <div class="payment-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="payment-success-title">
+            <div class="payment-modal-card">
+                <div class="payment-modal-icon" aria-hidden="true">✓</div>
+                <h2 id="payment-success-title">Pagamento efetuado com sucesso!</h2>
+                <p class="payment-modal-subtitle">
+                    Sua compra foi confirmada e seus ingressos já estão disponíveis com QR Code.
+                </p>
+
+                <div class="payment-modal-details">
+                    @if($confirmedOrder['codigo_pedido'] !== '')
+                        <div class="payment-modal-row">
+                            <span>Pedido</span>
+                            <strong>{{ $confirmedOrder['codigo_pedido'] }}</strong>
+                        </div>
+                    @endif
+                    <div class="payment-modal-row">
+                        <span>Forma de pagamento</span>
+                        <strong>{{ $confirmedOrder['metodo_pagamento'] }}</strong>
+                    </div>
+                    <div class="payment-modal-row">
+                        <span>Ingressos emitidos</span>
+                        <strong>{{ $confirmedOrder['quantidade_ingressos'] }}</strong>
+                    </div>
+                    <div class="payment-modal-row payment-modal-total">
+                        <span>Total pago</span>
+                        <strong class="total-amount">R$ {{ number_format($confirmedOrder['valor_total'], 2, ',', '.') }}</strong>
+                    </div>
+                </div>
+
+                <div class="payment-modal-actions">
+                    <a href="{{ route('tickets.index') }}" class="btn-primary">Ver meus ingressos</a>
+                    <a href="{{ route('home') }}" class="btn-secondary">Voltar aos eventos</a>
+                </div>
+            </div>
+        </div>
+    @endif
 </main>

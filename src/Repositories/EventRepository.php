@@ -166,17 +166,25 @@ final class EventRepository
     public function update(int $eventId, int $anuncianteId, array $data): array
     {
         $this->assertIsAdvertiser($anuncianteId);
-        $this->assertEventOwner($eventId, $anuncianteId);
+        $current = $this->assertEventOwner($eventId, $anuncianteId);
 
         $titulo = trim((string) ($data['titulo'] ?? ''));
         $estabelecimento = trim((string) ($data['estabelecimento'] ?? ''));
         $endereco = trim((string) ($data['endereco'] ?? ''));
         $estado = trim((string) ($data['estado'] ?? ''));
-        $dataEvento = trim((string) ($data['data_evento'] ?? ''));
+        $dataEvento = $this->normalizeEventDate((string) ($data['data_evento'] ?? ''));
         $capacidade = (int) ($data['capacidade_maxima'] ?? 0);
 
-        if ($titulo === '' || $estabelecimento === '' || $endereco === '' || $estado === '' || $dataEvento === '' || $capacidade <= 0) {
+        if ($titulo === '' || $estabelecimento === '' || $endereco === '' || $estado === '' || $capacidade <= 0) {
             throw new DomainException('Preencha todos os campos obrigatórios e uma capacidade máxima válida.', 422);
+        }
+
+        $statusValidos = ['ativo', 'encerrado', 'cancelado'];
+        $status = array_key_exists('status', $data)
+            ? trim((string) $data['status'])
+            : (string) $current['status'];
+        if (!in_array($status, $statusValidos, true)) {
+            throw new DomainException("O status deve ser 'ativo', 'encerrado' ou 'cancelado'.", 422);
         }
 
         $stmtSoldTotal = $this->pdo->prepare(
@@ -206,11 +214,48 @@ final class EventRepository
             if ($somaLotes > $capacidade) {
                 throw new DomainException("A soma dos lotes ({$somaLotes}) ultrapassa a capacidade máxima ({$capacidade}).", 422);
             }
+        } else {
+            $stmtLotsTotal = $this->pdo->prepare(
+                'SELECT COALESCE(SUM(quantidade_total), 0) FROM ticket_types WHERE event_id = :event_id'
+            );
+            $stmtLotsTotal->execute([':event_id' => $eventId]);
+            $somaLotesAtual = (int) $stmtLotsTotal->fetchColumn();
+
+            if ($capacidade < $somaLotesAtual) {
+                throw new DomainException("A capacidade máxima ({$capacidade}) não pode ser inferior à soma dos lotes cadastrados ({$somaLotesAtual}).", 422);
+            }
         }
 
-        $possuiAssentos = !empty($data['possui_assentos_numerados']) ? 1 : 0;
-        $fileiras = $possuiAssentos ? max(1, (int) ($data['fileiras'] ?? 5)) : 0;
-        $colunas  = $possuiAssentos ? max(1, (int) ($data['colunas'] ?? 8)) : 0;
+        $possuiAssentos = array_key_exists('possui_assentos_numerados', $data)
+            ? (!empty($data['possui_assentos_numerados']) ? 1 : 0)
+            : (int) $current['possui_assentos_numerados'];
+
+        if ($possuiAssentos === 0 && (int) $current['possui_assentos_numerados'] === 1) {
+            $stmtSoldSeats = $this->pdo->prepare(
+                "SELECT COUNT(*) FROM issued_tickets
+                 WHERE event_id = :event_id AND status <> 'cancelado' AND codigo_assento IS NOT NULL"
+            );
+            $stmtSoldSeats->execute([':event_id' => $eventId]);
+            if ((int) $stmtSoldSeats->fetchColumn() > 0) {
+                throw new DomainException('Não é possível desativar assentos numerados em um evento que já possui assentos vendidos.', 409);
+            }
+        }
+
+        $defaultFileiras = (int) $current['fileiras'] > 0 ? (int) $current['fileiras'] : 5;
+        $defaultColunas  = (int) $current['colunas'] > 0 ? (int) $current['colunas'] : 8;
+        $fileiras = $possuiAssentos ? max(1, (int) ($data['fileiras'] ?? $defaultFileiras)) : 0;
+        $colunas  = $possuiAssentos ? max(1, (int) ($data['colunas'] ?? $defaultColunas)) : 0;
+
+        $latitude = array_key_exists('latitude', $data) && is_numeric($data['latitude'])
+            ? (float) $data['latitude']
+            : (float) $current['latitude'];
+        $longitude = array_key_exists('longitude', $data) && is_numeric($data['longitude'])
+            ? (float) $data['longitude']
+            : (float) $current['longitude'];
+        $imagem = trim((string) ($data['imagem'] ?? ''));
+        $descricao = array_key_exists('descricao', $data)
+            ? trim((string) $data['descricao'])
+            : (string) ($current['descricao'] ?? '');
 
         $this->pdo->beginTransaction();
         try {
@@ -228,7 +273,8 @@ final class EventRepository
                     possui_assentos_numerados = :possui_assentos,
                     fileiras = :fileiras,
                     colunas = :colunas,
-                    descricao = :descricao
+                    descricao = :descricao,
+                    status = :status
                  WHERE id = :id AND anunciante_id = :anunciante_id'
             );
             $stmtUp->execute([
@@ -236,15 +282,16 @@ final class EventRepository
                 ':estabelecimento'   => $estabelecimento,
                 ':endereco'          => $endereco,
                 ':estado'            => $estado,
-                ':latitude'          => (float) ($data['latitude'] ?? -16.6869),
-                ':longitude'         => (float) ($data['longitude'] ?? -49.2648),
+                ':latitude'          => $latitude,
+                ':longitude'         => $longitude,
                 ':data_evento'       => $dataEvento,
                 ':imagem'            => $imagem,
                 ':capacidade_maxima' => $capacidade,
                 ':possui_assentos'   => $possuiAssentos,
                 ':fileiras'          => $fileiras,
                 ':colunas'           => $colunas,
-                ':descricao'         => trim((string) ($data['descricao'] ?? '')),
+                ':descricao'         => $descricao,
+                ':status'            => $status,
                 ':id'                => $eventId,
                 ':anunciante_id'     => $anuncianteId,
             ]);
@@ -321,6 +368,98 @@ final class EventRepository
         }
     }
 
+    public function patch(int $eventId, int $anuncianteId, array $data): array
+    {
+        $this->assertIsAdvertiser($anuncianteId);
+        $current = $this->assertEventOwner($eventId, $anuncianteId);
+
+        $allowedFields = [
+            'titulo', 'estabelecimento', 'endereco', 'estado',
+            'latitude', 'longitude', 'data_evento', 'imagem',
+            'capacidade_maxima', 'possui_assentos_numerados',
+            'fileiras', 'colunas', 'descricao', 'status', 'categorias',
+        ];
+        $ignoredMetaFields = ['id', 'anunciante_id'];
+        $immutableFields = ['criado_em'];
+
+        $patchFields = [];
+        foreach ($data as $key => $value) {
+            if (in_array($key, $ignoredMetaFields, true)) {
+                continue;
+            }
+            if (in_array($key, $immutableFields, true)) {
+                throw new DomainException("O campo '{$key}' é imutável e não pode ser alterado.", 422);
+            }
+            if (!in_array($key, $allowedFields, true)) {
+                throw new DomainException("O campo '{$key}' não é permitido para atualização.", 422);
+            }
+            $patchFields[$key] = $value;
+        }
+
+        if (empty($patchFields)) {
+            throw new DomainException('Envie ao menos um campo válido para atualização parcial (PATCH).', 422);
+        }
+
+        foreach (['titulo', 'estabelecimento', 'endereco', 'estado', 'data_evento', 'status', 'imagem'] as $strField) {
+            if (array_key_exists($strField, $patchFields) && (!is_string($patchFields[$strField]) || trim($patchFields[$strField]) === '')) {
+                throw new DomainException("O campo '{$strField}' deve ser uma string não vazia.", 422);
+            }
+        }
+
+        if (array_key_exists('descricao', $patchFields) && !is_string($patchFields['descricao'])) {
+            throw new DomainException("O campo 'descricao' deve ser uma string.", 422);
+        }
+
+        foreach (['latitude', 'longitude'] as $coordField) {
+            if (array_key_exists($coordField, $patchFields) && !is_numeric($patchFields[$coordField])) {
+                throw new DomainException("O campo '{$coordField}' deve ser numérico.", 422);
+            }
+        }
+
+        if (array_key_exists('capacidade_maxima', $patchFields)) {
+            if (filter_var($patchFields['capacidade_maxima'], FILTER_VALIDATE_INT) === false || (int) $patchFields['capacidade_maxima'] <= 0) {
+                throw new DomainException('A capacidade máxima deve ser um número inteiro maior que zero.', 422);
+            }
+        }
+
+        if (array_key_exists('possui_assentos_numerados', $patchFields) && !is_bool($patchFields['possui_assentos_numerados']) && !in_array($patchFields['possui_assentos_numerados'], [0, 1], true)) {
+            throw new DomainException("O campo 'possui_assentos_numerados' deve ser booleano (true/false ou 0/1).", 422);
+        }
+
+        foreach (['fileiras', 'colunas'] as $dimField) {
+            if (array_key_exists($dimField, $patchFields) && (filter_var($patchFields[$dimField], FILTER_VALIDATE_INT) === false || (int) $patchFields[$dimField] <= 0)) {
+                throw new DomainException("O campo '{$dimField}' deve ser um número inteiro maior que zero.", 422);
+            }
+        }
+
+        if (array_key_exists('categorias', $patchFields) && !is_array($patchFields['categorias'])) {
+            throw new DomainException("O campo 'categorias' deve ser um array.", 422);
+        }
+
+        $merged = [
+            'titulo'                    => array_key_exists('titulo', $patchFields) ? $patchFields['titulo'] : $current['titulo'],
+            'estabelecimento'           => array_key_exists('estabelecimento', $patchFields) ? $patchFields['estabelecimento'] : $current['estabelecimento'],
+            'endereco'                  => array_key_exists('endereco', $patchFields) ? $patchFields['endereco'] : $current['endereco'],
+            'estado'                    => array_key_exists('estado', $patchFields) ? $patchFields['estado'] : $current['estado'],
+            'latitude'                  => array_key_exists('latitude', $patchFields) ? $patchFields['latitude'] : $current['latitude'],
+            'longitude'                 => array_key_exists('longitude', $patchFields) ? $patchFields['longitude'] : $current['longitude'],
+            'data_evento'               => array_key_exists('data_evento', $patchFields) ? $patchFields['data_evento'] : $current['data_evento'],
+            'imagem'                    => array_key_exists('imagem', $patchFields) ? $patchFields['imagem'] : $current['imagem'],
+            'capacidade_maxima'         => array_key_exists('capacidade_maxima', $patchFields) ? $patchFields['capacidade_maxima'] : $current['capacidade_maxima'],
+            'possui_assentos_numerados' => array_key_exists('possui_assentos_numerados', $patchFields) ? $patchFields['possui_assentos_numerados'] : $current['possui_assentos_numerados'],
+            'fileiras'                  => array_key_exists('fileiras', $patchFields) ? $patchFields['fileiras'] : $current['fileiras'],
+            'colunas'                   => array_key_exists('colunas', $patchFields) ? $patchFields['colunas'] : $current['colunas'],
+            'descricao'                 => array_key_exists('descricao', $patchFields) ? $patchFields['descricao'] : ($current['descricao'] ?? ''),
+            'status'                    => array_key_exists('status', $patchFields) ? $patchFields['status'] : $current['status'],
+        ];
+
+        if (array_key_exists('categorias', $patchFields)) {
+            $merged['categorias'] = $patchFields['categorias'];
+        }
+
+        return $this->update($eventId, $anuncianteId, $merged);
+    }
+
     public function assignValidator(int $eventId, int $anuncianteId, string $identificador): array
     {
         $this->assertIsAdvertiser($anuncianteId);
@@ -370,15 +509,37 @@ final class EventRepository
         }
     }
 
-    private function assertEventOwner(int $eventId, int $anuncianteId): void
+    private function assertEventOwner(int $eventId, int $anuncianteId): array
     {
-        $stmt = $this->pdo->prepare('SELECT anunciante_id FROM events WHERE id = :id LIMIT 1');
+        $stmt = $this->pdo->prepare('SELECT * FROM events WHERE id = :id LIMIT 1');
         $stmt->execute([':id' => $eventId]);
         $row = $stmt->fetch();
 
-        if (!$row || (int) $row['anunciante_id'] !== $anuncianteId) {
-            throw new DomainException('Evento não encontrado ou não pertence a este anunciante.', 403);
+        if (!$row) {
+            throw new DomainException('Evento não encontrado.', 404);
         }
+
+        if ((int) $row['anunciante_id'] !== $anuncianteId) {
+            throw new DomainException('Este evento não pertence ao anunciante autenticado.', 403);
+        }
+
+        return $row;
+    }
+
+    private function normalizeEventDate(string $rawDate): string
+    {
+        $rawDate = trim($rawDate);
+        if ($rawDate === '') {
+            throw new DomainException('A data do evento é obrigatória.', 422);
+        }
+
+        try {
+            $dt = new DateTimeImmutable(str_replace('T', ' ', $rawDate));
+        } catch (Throwable) {
+            throw new DomainException('Data do evento inválida.', 422);
+        }
+
+        return $dt->format('Y-m-d H:i:s');
     }
 
     private function linkValidatorInternal(int $eventId, string $identificador): void

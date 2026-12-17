@@ -79,7 +79,27 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "tickets"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retorna status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Inclui header Location apontando para o ticket criado', function () {",
+                  "    pm.response.to.have.header('Location');",
+                  "    const json = pm.response.json();",
+                  "    const location = pm.response.headers.get('Location');",
+                  "    pm.expect(location).to.eql('/api/tickets/' + json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "PUT - Atualizar ticket integralmente (EVT-104)",
@@ -134,7 +154,24 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "tickets", "EVT-104"]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retorna status 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});",
+                  "",
+                  "pm.test('Resposta 204 não possui corpo', function () {",
+                  "    pm.expect(pm.response.text()).to.eql('');",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -229,6 +266,151 @@
               "path": ["api", "tickets"]
             }
           }
+        },
+        {
+          "name": "Erro 422 - PATCH com campo imutável (id)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-User-Role", "value": "vendedor" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"EVT-999\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tickets/EVT-101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tickets", "EVT-101"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retorna 422 para campo imutável', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error_code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(json.details).to.have.property('id');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro 422 - PATCH com campo desconhecido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-User-Role", "value": "vendedor" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"campo_nao_permitido\": \"valor\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tickets/EVT-101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tickets", "EVT-101"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retorna 422 para campo desconhecido', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error_code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(json.details).to.have.property('campo_nao_permitido');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro 422 - PATCH com payload vazio",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-User-Role", "value": "vendedor" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tickets/EVT-101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tickets", "EVT-101"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retorna 422 para payload vazio', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error_code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(json.details).to.have.property('payload');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro 422 - PATCH com quantidade fracionada e local vazio",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-User-Role", "value": "vendedor" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantidade_disponivel\": 10.5,\n  \"local\": \"   \"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tickets/EVT-101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tickets", "EVT-101"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retorna 422 para inteiro inválido e local vazio', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.error_code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(json.details).to.have.property('quantidade_disponivel');",
+                  "    pm.expect(json.details).to.have.property('local');",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

@@ -47,6 +47,7 @@ class Validator
             return ['payload' => 'Envie ao menos um campo válido para atualização parcial (PATCH).'];
         }
 
+        $immutableFields = ['id', 'criado_em', 'atualizado_em'];
         $allowedFields = [
             'titulo',
             'data_evento',
@@ -60,19 +61,23 @@ class Validator
             'status'
         ];
 
-        $hasValidKey = false;
-        foreach (array_keys($data) as $key) {
-            if (in_array($key, $allowedFields, true)) {
-                $hasValidKey = true;
-                break;
+        $errors = [];
+
+        foreach ($immutableFields as $immutable) {
+            if (array_key_exists($immutable, $data)) {
+                $errors[$immutable] = "O campo '{$immutable}' é imutável e não pode ser alterado via PATCH.";
             }
         }
 
-        if (!$hasValidKey) {
-            return ['campos' => 'Nenhum campo reconhecido foi enviado para atualização.'];
+        foreach (array_keys($data) as $key) {
+            if (!in_array($key, $allowedFields, true) && !in_array($key, $immutableFields, true)) {
+                $errors[$key] = "O campo '{$key}' não é permitido para atualização.";
+            }
         }
 
-        $errors = [];
+        if (!empty($errors)) {
+            return $errors;
+        }
 
         if (array_key_exists('titulo', $data)) {
             if (!is_string($data['titulo']) || mb_strlen(trim($data['titulo'])) < 3) {
@@ -81,8 +86,38 @@ class Validator
         }
 
         if (array_key_exists('data_evento', $data)) {
-            if (!is_string($data['data_evento']) || strtotime($data['data_evento']) === false) {
+            if (!is_string($data['data_evento']) || trim($data['data_evento']) === '' || strtotime($data['data_evento']) === false) {
                 $errors['data_evento'] = 'A data do evento deve estar em formato ISO válido.';
+            }
+        }
+
+        if (array_key_exists('data_formatada', $data)) {
+            if (!is_string($data['data_formatada']) || trim($data['data_formatada']) === '') {
+                $errors['data_formatada'] = 'A data formatada deve ser uma string não vazia.';
+            }
+        }
+
+        if (array_key_exists('estado', $data)) {
+            if (!is_string($data['estado']) || trim($data['estado']) === '') {
+                $errors['estado'] = 'O estado/UF deve ser uma string não vazia.';
+            }
+        }
+
+        if (array_key_exists('local', $data)) {
+            if (!is_string($data['local']) || trim($data['local']) === '') {
+                $errors['local'] = 'O endereço/local deve ser uma string não vazia.';
+            }
+        }
+
+        if (array_key_exists('imagem', $data)) {
+            if (!is_string($data['imagem']) || trim($data['imagem']) === '') {
+                $errors['imagem'] = 'O caminho/URL da imagem deve ser uma string não vazia.';
+            }
+        }
+
+        if (array_key_exists('descricao', $data)) {
+            if (!is_string($data['descricao'])) {
+                $errors['descricao'] = 'A descrição deve ser um texto (string).';
             }
         }
 
@@ -93,13 +128,13 @@ class Validator
         }
 
         if (array_key_exists('quantidade_disponivel', $data)) {
-            if (!is_numeric($data['quantidade_disponivel']) || (int)$data['quantidade_disponivel'] < 0) {
-                $errors['quantidade_disponivel'] = 'A quantidade disponível deve ser maior ou igual a zero.';
+            if (filter_var($data['quantidade_disponivel'], FILTER_VALIDATE_INT) === false || (int)$data['quantidade_disponivel'] < 0) {
+                $errors['quantidade_disponivel'] = 'A quantidade disponível deve ser um número inteiro maior ou igual a zero.';
             }
         }
 
         if (array_key_exists('status', $data)) {
-            if (!in_array($data['status'], ['ativo', 'pausado'], true)) {
+            if (!is_string($data['status']) || !in_array($data['status'], ['ativo', 'pausado'], true)) {
                 $errors['status'] = "O status deve ser 'ativo' ou 'pausado'.";
             }
         }

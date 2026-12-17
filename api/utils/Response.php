@@ -10,14 +10,30 @@ class Response
         header('Access-Control-Allow-Headers: Content-Type, Accept, X-User-Role, Authorization');
     }
 
-    public static function json(int $statusCode, $payload): void
+    public static function json(int $statusCode, $payload = null, array $extraHeaders = []): void
     {
         self::setHeaders();
+        header('Access-Control-Expose-Headers: Location');
+
+        foreach ($extraHeaders as $name => $value) {
+            header("{$name}: {$value}");
+        }
+
         http_response_code($statusCode);
+
+        if ($statusCode === 204 || $payload === null) {
+            exit;
+        }
+
         echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
 
+    public static function noContent(array $extraHeaders = []): void
+    {
+        self::json(204, null, $extraHeaders);
+    }
+    
     public static function error(int $statusCode, string $errorCode, string $message, array $details = []): void
     {
         $body = [

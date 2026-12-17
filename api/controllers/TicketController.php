@@ -147,6 +147,8 @@ class TicketController
             'status' => 201,
             'message' => 'Ticket publicado com sucesso.',
             'data' => $newTicket
+        ], [
+            'Location' => "/api/tickets/{$newTicket['id']}"
         ]);
     }
 
@@ -270,10 +272,6 @@ class TicketController
             Response::error(500, 'PERSISTENCE_ERROR', 'Falha ao excluir o ticket no servidor.');
         }
 
-        Response::json(200, [
-            'status' => 200,
-            'message' => "Ticket '{$removed['id']}' excluído com sucesso.",
-            'id' => $removed['id']
-        ]);
+        Response::noContent();
     }
 }

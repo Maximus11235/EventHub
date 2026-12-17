@@ -1,7 +1,9 @@
 /**
- * Cliente HTTP centralizado para comunicação com a API REST PHP/MySQL
+ * Executa requisições HTTP JSON com tratamento padronizado de falhas.
+ * Fallbacks:
+ * - Falha de rede/servidor offline: lança erro amigável (`NETWORK_ERROR`).
+ * - Resposta sem corpo JSON (ex.: 204 No Content): retorna `null` sem erro de parse.
  */
-
 async function request(url, options = {}) {
   const config = {
     credentials: 'same-origin',
@@ -13,9 +15,17 @@ async function request(url, options = {}) {
     ...options
   };
 
-  const response = await fetch(url, config);
-  let data = null;
+  let response;
+  try {
+    response = await fetch(url, config);
+  } catch {
+    const netErr = new Error('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
+    netErr.status = 0;
+    netErr.code = 'NETWORK_ERROR';
+    throw netErr;
+  }
 
+  let data = null;
   try {
     data = await response.json();
   } catch {

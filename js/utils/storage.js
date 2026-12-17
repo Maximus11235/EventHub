@@ -6,6 +6,11 @@ import { apiClient } from '../api/apiClient.js';
 const CART_KEY = 'eventhub_cart_mysql_v1';
 let currentSessionUser = null;
 
+/**
+ * Sincroniza o usuário autenticado com a API.
+ * Fallback: em caso de falha de rede ou sessão expirada (401), redefine
+ * `currentSessionUser` como `null` sem interromper a renderização pública.
+ */
 export async function sincronizarSessao() {
   try {
     const res = await apiClient.getSessionUser();
@@ -24,19 +29,32 @@ export function definirUsuarioSessao(user) {
   currentSessionUser = user || null;
 }
 
+/**
+ * Lê o carrinho persistido no localStorage.
+ * Fallback: retorna `[]` caso a chave não exista, o JSON esteja corrompido
+ * ou o valor armazenado não seja um array válido.
+ */
 export function obterCarrinho() {
   try {
-    return JSON.parse(localStorage.getItem(CART_KEY)) || [];
+    const parsed = JSON.parse(localStorage.getItem(CART_KEY));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
+/**
+ * Persiste o carrinho no localStorage e atualiza o contador visual.
+ * Fallback: captura falhas de cota/bloqueio de storage sem quebrar o fluxo de compra.
+ */
 export function guardarCarrinho(carrinho) {
-  localStorage.setItem(CART_KEY, JSON.stringify(carrinho));
+  try {
+    localStorage.setItem(CART_KEY, JSON.stringify(carrinho));
+  } catch (err) {
+    console.warn('Fallback de storage: não foi possível gravar o carrinho localmente.', err);
+  }
   atualizarBadgeCarrinho();
 }
-
 export function atualizarBadgeCarrinho() {
   const carrinho = obterCarrinho();
   const total = carrinho.reduce((acc, item) => acc + Number(item.quantidade || 0), 0);

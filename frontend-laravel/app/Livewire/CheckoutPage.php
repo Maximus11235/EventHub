@@ -20,6 +20,7 @@ class CheckoutPage extends Component
     public string $cardExpiry = '';
     public string $cardCvv = '';
     public bool $saveCardForFuture = true;
+    public ?array $confirmedOrder = null;
 
     public function mount(): void
     {
@@ -78,13 +79,30 @@ class CheckoutPage extends Component
         ], $this->items);
 
         try {
+            $totalPago = array_reduce(
+                $this->items,
+                static fn(float $acc, array $i): float => $acc + ((float) $i['preco'] * (int) $i['quantidade']),
+                0.0
+            );
+
             $pedido = $api->checkout((int) $user['id'], $this->metodoPagamento, $payloadItems);
             session(['eventhub_cart' => []]);
+            $this->items = [];
             $this->dispatch('cart-updated');
+
             $qtdEmitidos = count($pedido['bilhetes_emitidos'] ?? []);
-            $codigo = $pedido['codigo_pedido'] ?? '';
-            $this->dispatch('notify', message: "Pedido {$codigo} aprovado! {$qtdEmitidos} ingresso(s) emitido(s).", type: 'success');
-            return $this->redirectRoute('tickets.index');
+            $codigo = (string) ($pedido['codigo_pedido'] ?? '');
+            $valorTotal = (float) ($pedido['valor_total'] ?? $totalPago);
+
+            $this->confirmedOrder = [
+                'codigo_pedido' => $codigo,
+                'metodo_pagamento' => $this->metodoPagamento === 'PIX' ? 'PIX Instantâneo' : 'Cartão de Crédito',
+                'quantidade_ingressos' => $qtdEmitidos,
+                'valor_total' => $valorTotal,
+            ];
+
+            $this->dispatch('notify', message: "Pagamento efetuado com sucesso! Pedido {$codigo}.", type: 'success');
+            return null;
         } catch (EventHubApiException $e) {
             $this->dispatch('notify', message: $e->getMessage(), type: 'danger');
             return null;

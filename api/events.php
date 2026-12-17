@@ -51,16 +51,23 @@ try {
         JsonResponse::send(['data' => $created], 201);
     }
 
-    if ($method === 'PUT') {
+    if ($method === 'PUT' || $method === 'PATCH') {
         $body = JsonResponse::readJsonBody();
         $eventId = (int) ($_GET['id'] ?? ($body['id'] ?? 0));
         $anuncianteId = (int) ($_SESSION['user_id'] ?? ($body['anunciante_id'] ?? 0));
 
-        if ($eventId <= 0 || $anuncianteId <= 0) {
-            JsonResponse::error('FORBIDDEN', 'Parâmetros id e anunciante autenticado são obrigatórios para edição.', 403);
+        if ($anuncianteId <= 0) {
+            JsonResponse::error('FORBIDDEN', 'Apenas anunciantes autenticados podem editar eventos.', 403);
         }
 
-        $updated = $repo->update($eventId, $anuncianteId, $body);
+        if ($eventId <= 0) {
+            JsonResponse::error('BAD_REQUEST', 'Informe o parâmetro id do evento para edição.', 400);
+        }
+
+        $updated = $method === 'PATCH'
+            ? $repo->patch($eventId, $anuncianteId, $body)
+            : $repo->update($eventId, $anuncianteId, $body);
+
         JsonResponse::send(['data' => $updated]);
     }
 

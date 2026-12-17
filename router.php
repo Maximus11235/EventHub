@@ -18,7 +18,10 @@ if ($uri === '/' || $uri === '') {
     require __DIR__ . '/index.php';
     return true;
 }
-
+if (preg_match('#^/api/tickets(?:/[^/]+)?/?$#', $uri)) {
+    require __DIR__ . '/api/index.php';
+    return true;
+}
 http_response_code(404);
 header('Content-Type: application/json; charset=utf-8');
 echo json_encode(['error' => 'NOT_FOUND', 'message' => 'Rota não encontrada.']);

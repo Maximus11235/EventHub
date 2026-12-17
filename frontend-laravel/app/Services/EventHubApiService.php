@@ -142,11 +142,9 @@ class EventHubApiService
 
     public function removeValidator(int $eventId, int $anuncianteId, int $validadorId): array
     {
-        $res = $this->execute(fn(PendingRequest $http) => $http->delete('/events.php', [
-            'id' => $eventId,
-            'anunciante_id' => $anuncianteId,
-            'validador_id' => $validadorId,
-        ]));
+        $res = $this->execute(fn(PendingRequest $http) => $http->delete(
+            "/events.php?id={$eventId}&anunciante_id={$anuncianteId}&validador_id={$validadorId}"
+        ));
         return $res['data'] ?? [];
     }
 
